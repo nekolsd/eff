@@ -1456,6 +1456,7 @@ void FrameTick(void* self,void* info) {
       RuntimeGlobalBonePoses::Apply(lastFrame, true);
     }
     RuntimeGlobalCloth::Frame();
+    RuntimeAttachments::ApplyFollowTransforms();
 #if defined(EIEM_GAME_ANIMATION_ORDER_PROBE)
     GameAnimationOrderProbe::Frame();
 #endif

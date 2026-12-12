@@ -27,9 +27,13 @@ struct Api {
  void *add=nullptr,*remove=nullptr,*active=nullptr,*activeSelf=nullptr,*activeHierarchy=nullptr,*setParent=nullptr;
  void *play=nullptr,*stop=nullptr,*clear=nullptr,*playOnAwake=nullptr,*allBundles=nullptr;
  void *position=nullptr,*rotation=nullptr,*scale=nullptr,*layer=nullptr,*setLayer=nullptr;
+ void *worldRotation=nullptr,*getWorldPosition=nullptr,*setWorldPosition=nullptr;
  void *getComponent=nullptr,*renderInUI=nullptr;
  unsigned char (*activeSelfIcall)(void*)=nullptr;
  int (*layerIcall)(void*)=nullptr;
+ void (*setWorldRotIcall)(void*,const float*)=nullptr;
+ void (*getWorldPosIcall)(void*,float*)=nullptr;
+ void (*setWorldPosIcall)(void*,const float*)=nullptr;
  Ref particleType,particleRendererType,bundleType;
  std::map<std::string,Ref> gameTypes;
 } api;
@@ -55,7 +59,7 @@ struct Generation {
 };
 struct Instance {
  std::shared_ptr<void> anchorOwner;
- std::shared_ptr<Generation> generation;Ref object,owner,parent,manager;int ownerId=0;
+ std::shared_ptr<Generation> generation;Ref object,transform,owner,parent,manager;int ownerId=0;
  std::vector<Ref> particles,layerObjects;int layer=-1;
  uint64_t observationClock=0;unsigned observationStep=0;
  bool registrationAttempted=false,removed=false,destroyAttempted=false,quarantined=false;
@@ -380,6 +384,29 @@ void FollowLayer(Instance& instance,void* source){
  for(const auto& object:instance.layerObjects){Require(RuntimeShapes::Alive(object.Get()),"effect render-layer child retired");void* args[]={&layer};Call(api.setLayer,object.Get(),args);}
  instance.layer=layer;
 }
+void ApplyFollowRotation(Instance& instance,void* parentTransform,const EffectAttachment& attachment){
+ if(attachment.followRotation)return;
+ auto tr=instance.transform.Get();
+ if(!RuntimeShapes::Alive(tr))return;
+ const bool hasOffset=attachment.position[0]!=0.f||attachment.position[1]!=0.f||attachment.position[2]!=0.f;
+ if(hasOffset&&RuntimeShapes::Alive(parentTransform)){
+  float base[3]{0.f,0.f,0.f};
+  bool got=false;
+  if(api.getWorldPosIcall){api.getWorldPosIcall(parentTransform,base);got=true;}
+  else if(api.getWorldPosition&&il2cpp_object_unbox){
+   if(auto boxed=Call(api.getWorldPosition,parentTransform,nullptr)){
+    memcpy(base,il2cpp_object_unbox(boxed),sizeof(base));got=true;
+   }
+  }
+  if(got){
+   float target[3]{base[0]+attachment.position[0],base[1]+attachment.position[1],base[2]+attachment.position[2]};
+   if(api.setWorldPosIcall)api.setWorldPosIcall(tr,target);
+   else if(api.setWorldPosition){void* args[]={target};Call(api.setWorldPosition,tr,args);}
+  }
+ }
+ if(api.setWorldRotIcall)api.setWorldRotIcall(tr,attachment.rotation.data());
+ else if(api.worldRotation){void* args[]={const_cast<float*>(attachment.rotation.data())};Call(api.worldRotation,tr,args);}
+}
 // 3D UIModel cameras (e.g. CharUI layer 13) reject RenderNodes tagged with
 // HGUIParticleComponent (set when ParticleSystemRenderer.m_RenderInUI == 1,
 // reserved for 2D UGUI Canvas overlay particles). Preserve the authored flag
@@ -405,7 +432,8 @@ std::shared_ptr<Instance> CreateInstance(const std::shared_ptr<Generation>& gene
   // start an effect at the wrong position before its native registration.
   instance->object=Ref::Make(FullResourceReload::originalCloneParent(generation->prefab.Get(),instance->parent.Get(),false),false);
   Require(RuntimeShapes::Alive(instance->object.Get()),"effect clone failed");Require(!RuntimeShapes::Scalar<unsigned char>(api.activeSelf,instance->object.Get()),"effect clone unexpectedly active");
-  if(attachment){auto transform=Ref::Make(Call(FullResourceReload::api.goTransform,instance->object.Get()),false);void* position[]={const_cast<float*>(attachment->position.data())};Call(api.position,transform.Get(),position);void* rotation[]={const_cast<float*>(attachment->rotation.data())};Call(api.rotation,transform.Get(),rotation);void* scale[]={const_cast<float*>(attachment->scale.data())};Call(api.scale,transform.Get(),scale);}
+  instance->transform=Ref::Make(Call(FullResourceReload::api.goTransform,instance->object.Get()),false);
+  if(attachment){auto transform=instance->transform.Get();void* position[]={const_cast<float*>(attachment->position.data())};Call(api.position,transform,position);void* rotation[]={const_cast<float*>(attachment->rotation.data())};Call(api.rotation,transform,rotation);void* scale[]={const_cast<float*>(attachment->scale.data())};Call(api.scale,transform,scale);ApplyFollowRotation(*instance,instance->parent.Get(),*attachment);}
   // Parenting does not inherit GameObject.layer. UI cameras select different
   // layers from world cameras, including changes after loader completion.
   // Cache only this clone's descendants once; never scan the scene per frame.
@@ -546,6 +574,12 @@ void Install(void** assemblies,size_t count){
   api.layerIcall=(int(*)(void*))il2cpp_resolve_icall("UnityEngine.GameObject::get_layer()");
   api.setParent=method(transform,"SetParent",{"UnityEngine.Transform","System.Boolean"},"System.Void",false);
   api.position=method(transform,"set_localPosition",{"UnityEngine.Vector3"},"System.Void",false);api.rotation=method(transform,"set_localRotation",{"UnityEngine.Quaternion"},"System.Void",false);api.scale=method(transform,"set_localScale",{"UnityEngine.Vector3"},"System.Void",false);
+  api.worldRotation=Exact(transform,"set_rotation",{"UnityEngine.Quaternion"},"System.Void",false);
+  api.getWorldPosition=Exact(transform,"get_position",{},"UnityEngine.Vector3",false);
+  api.setWorldPosition=Exact(transform,"set_position",{"UnityEngine.Vector3"},"System.Void",false);
+  api.setWorldRotIcall=(void(*)(void*,const float*))il2cpp_resolve_icall("UnityEngine.Transform::set_rotation_Injected(UnityEngine.Quaternion&)");
+  api.getWorldPosIcall=(void(*)(void*,float*))il2cpp_resolve_icall("UnityEngine.Transform::get_position_Injected(UnityEngine.Vector3&)");
+  api.setWorldPosIcall=(void(*)(void*,const float*))il2cpp_resolve_icall("UnityEngine.Transform::set_position_Injected(UnityEngine.Vector3&)");
   api.play=method(ps,"Play",{"System.Boolean"},"System.Void",false);api.stop=method(ps,"Stop",{"System.Boolean"},"System.Void",false);api.clear=method(ps,"Clear",{"System.Boolean"},"System.Void",false);api.playOnAwake=method(ps,"get_playOnAwake",{},"System.Boolean",false);
   api.getComponent=method(component,"GetComponent",{"System.Type"},"UnityEngine.Component",false);
   if(particleRenderer){
@@ -556,7 +590,7 @@ void Install(void** assemblies,size_t count){
   for(const char* name:{"Material","Mesh","Texture2D","Texture3D","Texture2DArray","Cubemap","CubemapArray","Sprite","Shader","AnimationClip"}){auto klass=FindClass("UnityEngine",name,assemblies,count);if(klass)api.gameTypes.emplace(name,FullResourceReload::Type(klass));}
   api.allBundles=method(FindClass("UnityEngine","Resources",assemblies,count),"FindObjectsOfTypeAll",{"System.Type"},"UnityEngine.Object[]",true);
     Observation::Install(ps,transform,assemblies,count);
-    enabled=true;Status();Log("[EFFECT-NATIVE-READY] ownerLifecycle=model-part+ui-loader renderLayerFollow=1 uiRendererReadback=%d",int(api.getComponent&&api.renderInUI));
+    enabled=true;Status();Log("[EFFECT-NATIVE-READY] ownerLifecycle=model-part+ui-loader renderLayerFollow=1 uiRendererReadback=%d followRotationControl=%d",int(api.getComponent&&api.renderInUI),int(api.setWorldRotIcall||api.worldRotation));
 #if defined(EIEM_EFFECTS_DEBUG)
   auto worker=CreateThread(nullptr,0,PipeMain,nullptr,0,nullptr);Require(worker,"effect debug pipe thread creation failed");CloseHandle(worker);
   Log("[EFFECT-DEBUG-READY] pipe=\\\\.\\pipe\\EFF-Effects-%lu productionBuildOptIn=1 workerUnityCalls=0",GetCurrentProcessId());

@@ -242,7 +242,7 @@ void ModelReadyDetails(void* root,bool audit){
   for(auto it=bindings.lower_bound({p.id,e.id,ownerKey,0});it!=bindings.end()&&std::get<0>(it->first)==p.id&&std::get<1>(it->first)==e.id&&std::get<2>(it->first)==ownerKey;)
    if(!groups.count(reinterpret_cast<void*>(std::get<3>(it->first)))){Release(it->second);it=bindings.erase(it);}else ++it;
   for(auto& group:groups){auto key=KeyFor(p.id,e.id,root,group.first);auto& matched=group.second;auto existing=bindings.find(key);
-  if(existing!=bindings.end()){auto& old=existing->second;const auto& a=old.attachment;bool same=old.generation&&old.generation->manifest->key==e.native->key&&!old.failed&&a.part==e.part&&a.bone==e.bone&&a.variable==e.variable&&a.targetPrefab==e.targetPrefab&&a.rendererPath==e.rendererPath&&a.targetPath==e.targetPath&&a.targetAsset==e.targetAsset&&a.targetBones==e.targetBones&&a.position==e.position&&a.rotation==e.rotation&&a.scale==e.scale&&a.autoplay==e.autoplay;
+  if(existing!=bindings.end()){auto& old=existing->second;const auto& a=old.attachment;bool same=old.generation&&old.generation->manifest->key==e.native->key&&!old.failed&&a.part==e.part&&a.bone==e.bone&&a.variable==e.variable&&a.targetPrefab==e.targetPrefab&&a.rendererPath==e.rendererPath&&a.targetPath==e.targetPath&&a.targetAsset==e.targetAsset&&a.targetBones==e.targetBones&&a.position==e.position&&a.rotation==e.rotation&&a.scale==e.scale&&a.autoplay==e.autoplay&&a.followRotation==e.followRotation;
    if(same){same=EffectLodIdentity(a)==EffectLodIdentity(e)&&a.node==e.node&&bool(a.hierarchy)==bool(e.hierarchy)&&(!e.hierarchy||(old.mount&&old.mount->signature==RuntimeAuthorTransforms::Signature(p,*e.hierarchy)));}
    if(same){bool sameRenderers=old.renderers.size()==matched.size();for(size_t i=0;sameRenderers&&i<matched.size();++i)sameRenderers=old.renderers[i].Get()==matched[i].Get();
     // A late/retired LOD only changes which Renderer supplies visibility and
@@ -342,8 +342,19 @@ void Frame(){
    catch(const std::exception& e){g.phase=Native::Phase::Rejected;g.retryRequested=false;g.failure=e.what();b.failed=true;Log("[EFFECT-ATTACHMENT-GAP] prepare=%s previousInstanceRetained=1",e.what());}}
   if(!b.failed&&g.phase==Native::Phase::Ready&&(b.changed||!b.instance||b.instance->generation!=b.generation))try{if(b.mount||(b.anchor&&b.anchor->basis))SyncBindingDisplayParent(b);auto directParent=EffectiveBoneParent(b);auto parent=b.mount?b.mount->nodes.at(b.attachment.node).Get():b.anchor&&b.anchor->basis?b.anchor->basis->tip.Get():(directParent?directParent:b.parent.Get());auto next=Native::CreateInstance(b.generation,b.owner.Get(),parent,&b.attachment,layerSourceGo,FullResourceReload::liveUIModels.count(b.owner.Get())!=0);next->anchorOwner=b.anchor;++b.generation->externalPins;Stop(b);b.instance=std::move(next);if(!b.mount&&!(b.anchor&&b.anchor->basis)&&RuntimeShapes::Alive(parent))b.activeParent=Ref::Make(parent,true);b.changed=false;Log("[EFFECT-ATTACHMENT-PLAY] package=%s effect=%s owner=%p layer=%d particles=%zu readyToPlayMs=%.3f modelRebuilds=0",b.package.c_str(),b.id.c_str(),b.owner.Get(),b.instance->layer,b.instance->particles.size(),NativeBundle::Ms(clock));}
    catch(const std::exception& e){b.failed=true;Log("[EFFECT-ATTACHMENT-GAP] play=%s previousInstanceRetained=1",e.what());}
-  if(b.instance&&!b.failed)try{SyncBindingDisplayParent(b);Native::FollowLayer(*b.instance,layerSourceGo);Native::Observation::Tick(*b.instance);}catch(const std::exception& e){b.failed=true;Log("[EFFECT-ATTACHMENT-GAP] layer=%s previousInstanceRetained=1",e.what());}
+  if(b.instance&&!b.failed)try{SyncBindingDisplayParent(b);Native::FollowLayer(*b.instance,layerSourceGo);if(!b.attachment.followRotation){auto followParent=b.mount?b.mount->nodes.at(b.attachment.node).Get():b.anchor&&b.anchor->basis?b.anchor->basis->tip.Get():(RuntimeShapes::Alive(b.activeParent.Get())?b.activeParent.Get():b.parent.Get());Native::ApplyFollowRotation(*b.instance,followParent,b.attachment);}Native::Observation::Tick(*b.instance);}catch(const std::exception& e){b.failed=true;Log("[EFFECT-ATTACHMENT-GAP] layer=%s previousInstanceRetained=1",e.what());}
   ++it;
+ }
+}
+void ApplyFollowTransforms() noexcept {
+ if(!Native::enabled||!RuntimeShapes::Main()||bindings.empty())return;
+ for(auto& row:bindings){
+  auto& b=row.second;
+  if(b.attachment.followRotation||b.failed||!b.instance)continue;
+  try{
+   auto followParent=b.mount?b.mount->nodes.at(b.attachment.node).Get():b.anchor&&b.anchor->basis?b.anchor->basis->tip.Get():(RuntimeShapes::Alive(b.activeParent.Get())?b.activeParent.Get():b.parent.Get());
+   Native::ApplyFollowRotation(*b.instance,followParent,b.attachment);
+  }catch(...){}
  }
 }
 }

@@ -289,7 +289,7 @@ inline C::State Read(const std::vector<Section>& inputSections,const ReadSamples
   }
   for(const auto& section:sections)if(Begins(section.id,"EffectAttachment")){const auto& v=section.values;
     Keys(section,{"mode","variable","target.prefab","prefab","root_name","bundles","root","particles"});
-    EffectAttachment effect;effect.id=section.id.substr(strlen("EffectAttachment"));effect.label=optional(v,"label",effect.id);effect.variable=v.at("variable");effect.autoplay=boolean(v,"autoplay",true);
+    EffectAttachment effect;effect.id=section.id.substr(strlen("EffectAttachment"));effect.label=optional(v,"label",effect.id);effect.variable=v.at("variable");effect.autoplay=boolean(v,"autoplay",true);effect.followRotation=boolean(v,"follow_rotation",true);
     effect.part=optional(v,"part");effect.bone=optional(v,"bone");effect.targetPrefab=LogicalResourcePath(v.at("target.prefab"));
     if(v.count("hierarchy")){auto found=hierarchies.find(v.at("hierarchy"));Require(found!=hierarchies.end()&&v.count("node"),"effect author Transform hierarchy/node unresolved");effect.hierarchy=found->second;effect.node=v.at("node");Require(std::any_of(effect.hierarchy->nodes.begin(),effect.hierarchy->nodes.end(),[&](const auto& n){return n.path==effect.node;}),"effect author Transform node absent");}
     else Require(!v.count("node"),"effect author Transform node needs a hierarchy");

@@ -328,6 +328,7 @@ void Frame(int);
 namespace RuntimeAttachments {
 void CommitResourceGeneration(
     const std::shared_ptr<const DemandLoadingProbe::InstalledGeneration>&) noexcept;
+void ApplyFollowTransforms() noexcept;
 }
 #if defined(EIEM_PREFAB_ADAPTATION_PROBE)
 namespace PrefabAdaptationProbe {
